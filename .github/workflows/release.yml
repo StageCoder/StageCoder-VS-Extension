@@ -1,0 +1,50 @@
+name: Build and Release VSIX
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: nuget/setup-nuget@v2
+
+      - name: Restore NuGet packages
+        run: nuget restore StageCoder.sln
+
+      - name: Build (Release)
+        run: msbuild StageCoder.csproj /p:Configuration=Release /p:DeployExtension=false /verbosity:minimal
+
+      - name: Read version from vsixmanifest
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$manifest = Get-Content "source.extension.vsixmanifest"
+          $version = $manifest.PackageManifest.Metadata.Identity.Version
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Locate VSIX
+        id: vsix
+        shell: pwsh
+        run: |
+          $vsix = Get-ChildItem -Path "bin\Release" -Filter "*.vsix" -Recurse | Select-Object -First 1
+          if (-not $vsix) { throw "No .vsix file found in bin\Release" }
+          echo "path=$($vsix.FullName)" >> $env:GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: v${{ steps.version.outputs.version }}
+          draft: false
+          files: ${{ steps.vsix.outputs.path }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
